@@ -3406,7 +3406,7 @@ NOTIFY pgrst, 'reload schema';`;
         delayed: t.stDelayed,
         pending: t.stPending
       };
-      return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${styles[status] || styles.in_progress}">${escapeHtml(labels[status] || status)}</span>`;
+      return `<span class="inline-flex items-center justify-center px-2.5 print:px-1.5 py-0.5 rounded-full text-xs print:text-[10px] print:leading-tight font-semibold border whitespace-nowrap print:whitespace-normal text-center max-w-full ${styles[status] || styles.in_progress}">${escapeHtml(labels[status] || status)}</span>`;
     };
 
     const parseAssigneesList = (val) => {
@@ -4178,7 +4178,7 @@ NOTIFY pgrst, 'reload schema';`;
                       <span class="text-xs print:text-[10.5px] font-bold text-slate-900 w-8 print:w-7 text-right tabular-nums shrink-0">${Number(task.progress) || 0}%</span>
                     </div>
                   </td>
-                  <td class="py-3 print:py-2 px-2 print:px-1 text-center whitespace-nowrap">${getStatusBadgeHTML(task.status)}</td>
+                  <td class="py-3 print:py-2 px-2 print:px-1 text-center whitespace-nowrap print:whitespace-normal">${getStatusBadgeHTML(task.status)}</td>
                   ${
                     canEditInd
                       ? `<td class="py-3 px-2.5 no-print text-right whitespace-nowrap">
@@ -4204,7 +4204,7 @@ NOTIFY pgrst, 'reload schema';`;
               lockedMember
                 ? `<div class="text-xs font-medium text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">🔒 ${state.lang === 'vi' ? 'Đang khóa theo tài khoản' : 'Locked to account'} ${escapeHtml(state.authProfile.full_name)}</div>`
                 : !canEditInd
-                ? `<div class="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center gap-1.5 shrink-0">🔒 ${state.lang === 'vi' ? 'Chế độ chỉ xem (cần mật khẩu nhân viên để báo cáo)' : 'View-only mode (staff password required to edit)'}</div>`
+                ? ''
                 : `<div class="flex flex-wrap items-center gap-2">
                     ${
                       showStaffRelock
@@ -4384,14 +4384,14 @@ NOTIFY pgrst, 'reload schema';`;
                 <thead class="print-section-thead">
                   <tr class="bg-slate-100 text-slate-600 text-xs print:text-[10.5px] uppercase border-b border-slate-200">
                     <th class="py-3 print:py-2 px-2 print:px-1 w-[3.5%] min-w-[36px] print:min-w-0 text-center">${escapeHtml(t.colStt)}</th>
-                    <th class="py-3 print:py-2 px-2.5 print:px-2 w-[14%] min-w-[125px] print:min-w-0">${escapeHtml(t.projectName)}</th>
+                    <th class="py-3 print:py-2 px-2.5 print:px-2 w-[13.5%] min-w-[125px] print:min-w-0">${escapeHtml(t.projectName)}</th>
                     <th class="py-3 print:py-2 px-2 print:px-1 w-[7.5%] text-center whitespace-nowrap">${escapeHtml(t.category)}</th>
-                    <th class="py-3 print:py-2 px-2.5 print:px-2 w-[25.5%] min-w-[200px] print:min-w-0">${escapeHtml(t.taskDesc)}</th>
+                    <th class="py-3 print:py-2 px-2.5 print:px-2 w-[23.5%] min-w-[200px] print:min-w-0">${escapeHtml(t.taskDesc)}</th>
                     <th class="py-3 print:py-2 px-2 print:px-1 w-[12%] text-center leading-tight">${escapeHtml(t.reportWeekCol)}</th>
                     <th class="py-3 print:py-2 px-2 print:px-1 w-[12%] text-center leading-tight">${escapeHtml(t.deadline)}</th>
                     <th class="py-3 print:py-2 px-2 print:px-1 w-[8%] min-w-[78px] print:min-w-0 text-center leading-tight">${state.lang === 'vi' ? '% HT (Tuần)' : '% Weekly'}</th>
                     <th class="py-3 print:py-2 px-2 print:px-1 w-[8%] min-w-[78px] print:min-w-0 text-center leading-tight">${state.lang === 'vi' ? '% Lũy kế' : '% Cumulative'}</th>
-                    <th class="py-3 print:py-2 px-2 print:px-1 w-[9.5%] text-center whitespace-nowrap">${escapeHtml(t.status)}</th>
+                    <th class="py-3 print:py-2 px-2 print:px-1 w-[12%] text-center whitespace-nowrap">${escapeHtml(t.status)}</th>
                     ${canEditInd ? `<th class="py-3 px-2 no-print text-right w-20 whitespace-nowrap">${escapeHtml(t.actions)}</th>` : ''}
                   </tr>
                 </thead>
