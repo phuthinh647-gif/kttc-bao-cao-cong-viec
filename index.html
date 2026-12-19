@@ -4583,7 +4583,7 @@ NOTIFY pgrst, 'reload schema';`;
       const weekTasks = getSummaryWeekTasks();
       const total = weekTasks.length;
       const avgPct =
-        total > 0 ? Math.round(weekTasks.reduce((a, b) => a + Number(b.progress), 0) / total) : 0;
+        total > 0 ? Math.round(weekTasks.reduce((a, b) => a + (Number(b.progress) || 0), 0) / total) : 0;
       const completedCount = weekTasks.filter((x) => x.status === 'completed').length;
       const delayedCount = weekTasks.filter((x) => x.status === 'delayed').length;
 
@@ -9351,19 +9351,11 @@ NOTIFY pgrst, 'reload schema';`;
                 );
               }
 
-              // Animated KPI Counters
+              // Sync KPI Counters immediately to real aggregated values (no reset-to-0 stuck state)
               document.querySelectorAll('#app-body [data-gsap-counter]').forEach((el) => {
                 const targetVal = Number(el.getAttribute('data-gsap-counter')) || 0;
                 const suffix = el.getAttribute('data-gsap-suffix') || '';
-                const obj = { val: 0 };
-                gsap.to(obj, {
-                  val: targetVal,
-                  duration: 0.75,
-                  ease: 'power2.out',
-                  onUpdate: () => {
-                    el.textContent = `${Math.round(obj.val)}${suffix}`;
-                  }
-                });
+                el.textContent = `${Math.round(targetVal)}${suffix}`;
               });
             }
 
