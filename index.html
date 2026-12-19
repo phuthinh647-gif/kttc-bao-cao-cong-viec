@@ -218,9 +218,13 @@
         z-index: 40 !important;
       }
       .print-avoid-break,
-      tr {
+      table:not(.print-wrapper) > tbody > tr {
         break-inside: avoid !important;
         page-break-inside: avoid !important;
+      }
+      .print-wrapper > tbody > tr {
+        break-inside: auto !important;
+        page-break-inside: auto !important;
       }
       .print-section-thead {
         display: table-header-group !important;
@@ -1105,6 +1109,7 @@
         'KS. Vũ Đình Khoa'
       ],
       adminPin: 'admin123',
+      staffPin: '',
       bodDefaultWeek: '2026-W51',
       bodAllowedScope: 'single',
       bodCustomWeeks: ['2026-W50', '2026-W51'],
@@ -1554,6 +1559,7 @@
       lang: 'vi',
       // Admin is ALWAYS locked by default on page load; must click login & enter password/PIN to unlock
       userRole: 'member',
+      staffUnlocked: false,
       bodViewerMode: isInitialBodMode,
       activeTab: isInitialBodMode ? 'bod' : 'individual',
       selectedWeek: urlParams.get('week') || '2026-W51',
@@ -4055,10 +4061,36 @@ NOTIFY pgrst, 'reload schema';`;
       );
     }
 
+    function getConfiguredStaffPin() {
+      return String((state.appSettings && state.appSettings.staffPin) || '').trim();
+    }
+
+    function isStaffSessionUnlocked() {
+      const pin = getConfiguredStaffPin();
+      if (!pin) return true;
+      if (state.staffUnlocked) return true;
+      try {
+        return sessionStorage.getItem('kttc_staff_pin_token') === pin;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function canEditIndividualReport() {
+      const pin = getConfiguredStaffPin();
+      if (!pin) return true;
+      if (state.userRole === 'admin') return true;
+      if (state.authUser && state.authProfile) return true;
+      return isStaffSessionUnlocked();
+    }
+
     function renderIndividualTab() {
       const t = getT();
       const th = getTheme();
       const lockedMember = isLockedMemberRole();
+      const canEditInd = canEditIndividualReport();
+      const hasStaffPin = Boolean(getConfiguredStaffPin());
+      const showStaffRelock = hasStaffPin && canEditInd && state.userRole !== 'admin' && !(state.authUser && state.authProfile);
       if (lockedMember && state.selectedMember !== state.authProfile.full_name) {
         state.selectedMember = state.authProfile.full_name;
       }
@@ -4096,47 +4128,51 @@ NOTIFY pgrst, 'reload schema';`;
 
       const rowsHTML =
         myTasks.length === 0
-          ? `<tr><td colspan="10" class="py-8 text-center text-slate-400 italic">${escapeHtml(t.noTasksYet)}</td></tr>`
+          ? `<tr><td colspan="${canEditInd ? 10 : 9}" class="py-8 text-center text-slate-400 italic">${escapeHtml(t.noTasksYet)}</td></tr>`
           : myTasks
               .map((task, idx) => {
                 const wkObj = WEEKS.find((w) => w.id === task.weekId);
                 const wkFullTitle = wkObj ? (state.lang === 'vi' ? wkObj.labelVi : wkObj.labelEn) : task.weekId;
                 return `
                 <tr class="hover:bg-slate-50/80 transition align-top">
-                  <td class="py-3 px-2.5 text-center text-slate-500 font-medium">${idx + 1}</td>
-                  <td class="py-3 px-3 font-bold text-slate-900 leading-snug">${escapeHtml(task.projectName)}</td>
-                  <td class="py-3 px-2.5 whitespace-nowrap">${getCategoryBadgeHTML(task.category)}</td>
-                  <td class="py-3 px-3 text-slate-700 leading-relaxed">
+                  <td class="py-3 print:py-2 px-2 print:px-1 text-center text-slate-500 font-medium">${idx + 1}</td>
+                  <td class="py-3 print:py-2 px-2.5 print:px-2 font-bold text-slate-900 leading-snug break-words">${escapeHtml(task.projectName)}</td>
+                  <td class="py-3 print:py-2 px-2 print:px-1 text-center whitespace-nowrap">${getCategoryBadgeHTML(task.category)}</td>
+                  <td class="py-3 print:py-2 px-2.5 print:px-2 text-slate-700 leading-relaxed break-words">
                     <div>${escapeHtml(task.description)}</div>
                     ${task.notes ? `<div class="text-xs text-slate-500 italic mt-1">* ${escapeHtml(task.notes)}</div>` : ''}
                   </td>
-                  <td class="py-3 px-2.5 whitespace-nowrap">
-                    <span title="${escapeHtml(wkFullTitle)}" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${th.badgeSoft}">${escapeHtml(getShortWeekBadgeText(task.weekId))}</span>
+                  <td class="py-3 print:py-2 px-2 print:px-1 text-center whitespace-nowrap">
+                    <span title="${escapeHtml(wkFullTitle)}" class="inline-flex items-center px-2.5 print:px-1.5 py-0.5 rounded-full text-xs print:text-[10.5px] font-semibold border ${th.badgeSoft}">${escapeHtml(getShortWeekBadgeText(task.weekId))}</span>
                   </td>
-                  <td class="py-3 px-2.5 whitespace-nowrap text-xs font-medium text-blue-700">
-                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200">${escapeHtml(task.deadline || '-')}</span>
+                  <td class="py-3 print:py-2 px-2 print:px-1 text-center whitespace-nowrap text-xs print:text-[10.5px] font-medium text-blue-700">
+                    <span class="inline-flex items-center px-2.5 print:px-1.5 py-0.5 rounded-full bg-blue-50 border border-blue-200">${escapeHtml(task.deadline || '-')}</span>
                   </td>
-                  <td class="py-3 px-2">
-                    <div class="flex items-center gap-1.5 min-w-[82px]">
+                  <td class="py-3 print:py-2 px-2 print:px-1.5">
+                    <div class="flex items-center gap-1.5 print:gap-1 min-w-[78px] print:min-w-0">
                       <div class="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
                         <div data-gsap-progress="1" class="h-full rounded-full origin-left ${getProgressColor(task.weeklyProgress !== undefined && task.weeklyProgress !== null ? Number(task.weeklyProgress) : Number(task.progress) || 0)}" style="width:${task.weeklyProgress !== undefined && task.weeklyProgress !== null ? Number(task.weeklyProgress) : Number(task.progress) || 0}%"></div>
                       </div>
-                      <span class="text-xs font-bold text-slate-700 w-8 text-right tabular-nums">${task.weeklyProgress !== undefined && task.weeklyProgress !== null ? Number(task.weeklyProgress) : Number(task.progress) || 0}%</span>
+                      <span class="text-xs print:text-[10.5px] font-bold text-slate-700 w-8 print:w-7 text-right tabular-nums shrink-0">${task.weeklyProgress !== undefined && task.weeklyProgress !== null ? Number(task.weeklyProgress) : Number(task.progress) || 0}%</span>
                     </div>
                   </td>
-                  <td class="py-3 px-2">
-                    <div class="flex items-center gap-1.5 min-w-[82px]">
+                  <td class="py-3 print:py-2 px-2 print:px-1.5">
+                    <div class="flex items-center gap-1.5 print:gap-1 min-w-[78px] print:min-w-0">
                       <div class="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
                         <div data-gsap-progress="1" class="h-full rounded-full origin-left ${getProgressColor(task.progress)}" style="width:${Number(task.progress) || 0}%"></div>
                       </div>
-                      <span class="text-xs font-bold text-slate-900 w-8 text-right tabular-nums">${Number(task.progress) || 0}%</span>
+                      <span class="text-xs print:text-[10.5px] font-bold text-slate-900 w-8 print:w-7 text-right tabular-nums shrink-0">${Number(task.progress) || 0}%</span>
                     </div>
                   </td>
-                  <td class="py-3 px-2.5 whitespace-nowrap">${getStatusBadgeHTML(task.status)}</td>
-                  <td class="py-3 px-2.5 no-print text-right whitespace-nowrap">
-                    <button type="button" data-edit-ind-task="${task.id}" class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer" title="Sửa">✏️</button>
-                    <button type="button" data-del-task="${task.id}" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer ml-0.5" title="Xóa">🗑️</button>
-                  </td>
+                  <td class="py-3 print:py-2 px-2 print:px-1 text-center whitespace-nowrap">${getStatusBadgeHTML(task.status)}</td>
+                  ${
+                    canEditInd
+                      ? `<td class="py-3 px-2.5 no-print text-right whitespace-nowrap">
+                          <button type="button" data-edit-ind-task="${task.id}" class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg cursor-pointer" title="Sửa">✏️</button>
+                          <button type="button" data-del-task="${task.id}" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer ml-0.5" title="Xóa">🗑️</button>
+                        </td>`
+                      : ''
+                  }
                 </tr>
               `;
               })
@@ -4152,16 +4188,45 @@ NOTIFY pgrst, 'reload schema';`;
             </div>
             ${
               lockedMember
-                ? `<div class="text-xs font-medium text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">🔒 Đang khóa theo tài khoản ${escapeHtml(state.authProfile.full_name)}</div>`
-                : `<form id="form-add-member" class="flex items-center gap-2">
-                    <input type="text" id="input-new-member" placeholder="${escapeHtml(t.addMemberPlaceholder)}" class="px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
-                    <button type="submit" class="px-3.5 py-2 ${th.sectionBar} text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap cursor-pointer">+ ${escapeHtml(t.addMemberBtn)}</button>
-                  </form>`
+                ? `<div class="text-xs font-medium text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">🔒 ${state.lang === 'vi' ? 'Đang khóa theo tài khoản' : 'Locked to account'} ${escapeHtml(state.authProfile.full_name)}</div>`
+                : !canEditInd
+                ? `<div class="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center gap-1.5 shrink-0">🔒 ${state.lang === 'vi' ? 'Chế độ chỉ xem (cần mật khẩu nhân viên để báo cáo)' : 'View-only mode (staff password required to edit)'}</div>`
+                : `<div class="flex flex-wrap items-center gap-2">
+                    ${
+                      showStaffRelock
+                        ? `<button type="button" id="btn-lock-staff" class="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold rounded-xl whitespace-nowrap cursor-pointer transition">🔓 ${state.lang === 'vi' ? 'Đang mở khóa — Khóa lại' : 'Unlocked — Lock'}</button>`
+                        : ''
+                    }
+                    <form id="form-add-member" class="flex items-center gap-2">
+                      <input type="text" id="input-new-member" placeholder="${escapeHtml(t.addMemberPlaceholder)}" class="px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                      <button type="submit" class="px-3.5 py-2 ${th.sectionBar} text-xs sm:text-sm font-semibold rounded-xl whitespace-nowrap cursor-pointer">+ ${escapeHtml(t.addMemberBtn)}</button>
+                    </form>
+                  </div>`
             }
           </div>
 
-          <!-- Log / Edit Weekly Task Form -->
-          <form id="form-individual-task" data-scroll-section="ind-form" data-scroll-label="${escapeHtml(t.addTaskTitle)}" data-scroll-reveal="1" class="no-print bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm space-y-4">
+          <!-- Log / Edit Weekly Task Form (or Staff Password Gate) -->
+          ${
+            !canEditInd
+              ? `<div data-scroll-section="ind-form" data-scroll-label="${state.lang === 'vi' ? 'Mở khóa báo cáo' : 'Unlock Report'}" class="no-print bg-white rounded-2xl p-5 sm:p-6 border border-amber-200/90 shadow-sm">
+                  <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div class="flex items-start gap-3">
+                      <div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-lg shrink-0">🔒</div>
+                      <div>
+                        <h3 class="text-sm sm:text-base font-bold text-slate-900">${state.lang === 'vi' ? 'Khu vực khai báo công việc đã được bảo vệ' : 'Task reporting form is password-protected'}</h3>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-0.5">${state.lang === 'vi' ? 'Người ngoài chỉ xem được danh sách báo cáo bên dưới. Nhân viên vui lòng nhập mật khẩu do Admin cấp để thêm/sửa/xóa công việc.' : 'Visitors can view the report table below. Staff must enter the Admin-issued password to add, edit, or delete tasks.'}</p>
+                      </div>
+                    </div>
+                    <form id="form-unlock-staff" class="flex items-center gap-2 shrink-0 w-full md:w-auto">
+                      <div class="relative flex-1 md:w-56">
+                        <input type="password" id="input-staff-pin" autocomplete="off" placeholder="${state.lang === 'vi' ? 'Nhập mật khẩu nhân viên...' : 'Enter staff password...'}" class="w-full pl-3 pr-9 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                        <button type="button" id="btn-toggle-staff-pin-vis" title="${state.lang === 'vi' ? 'Hiện/Ẩn mật khẩu' : 'Show/Hide password'}" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs cursor-pointer">👁️</button>
+                      </div>
+                      <button type="submit" class="px-4 py-2 ${th.primaryBtn} text-xs sm:text-sm font-semibold rounded-xl shadow-sm whitespace-nowrap cursor-pointer transition">🔓 ${state.lang === 'vi' ? 'Mở khóa' : 'Unlock'}</button>
+                    </form>
+                  </div>
+                </div>`
+              : `<form id="form-individual-task" data-scroll-section="ind-form" data-scroll-label="${escapeHtml(t.addTaskTitle)}" data-scroll-reveal="1" class="no-print bg-white rounded-2xl p-5 sm:p-6 border border-slate-200 shadow-sm space-y-4">
             <div class="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 class="text-base font-bold text-slate-900">
                 ${state.editingTaskId ? '✏️ ' + escapeHtml(t.editTaskTitle) : '➕ ' + escapeHtml(t.addTaskTitle)} — <span class="${th.primaryText}">${escapeHtml(state.selectedMember)}</span>
@@ -4277,10 +4342,11 @@ NOTIFY pgrst, 'reload schema';`;
               </button>
             </div>
             ${renderProjectDatalistHTML()}
-          </form>
+          </form>`
+          }
 
           <!-- Personal Task Table -->
-          <div data-scroll-section="ind-list" data-scroll-label="${escapeHtml(t.myTasksList)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:border-slate-300 print:rounded-none print:shadow-none">
+          <div data-scroll-section="ind-list" data-scroll-label="${escapeHtml(t.myTasksList)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:overflow-visible print:border-slate-300 print:rounded-none print:shadow-none">
             <div class="px-5 py-3.5 ${th.sectionHeader} flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3 min-w-0">
                 <span class="w-1 h-5 rounded-full shrink-0" style="background:${th.accentHex}"></span>
@@ -4291,24 +4357,28 @@ NOTIFY pgrst, 'reload schema';`;
                   <span class="px-2 py-0.5 rounded-full text-xs font-bold border ${th.badgeSoft} tabular-nums">${myTasks.length}</span>
                 </h3>
               </div>
-              <button type="button" id="btn-carry-forward-ind" class="no-print px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-300/90 hover:border-slate-400 shadow-2xs text-xs font-semibold rounded-lg cursor-pointer transition">
-                📥 ${escapeHtml(t.carryForwardBtn)}
-              </button>
+              ${
+                canEditInd
+                  ? `<button type="button" id="btn-carry-forward-ind" class="no-print px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 border border-slate-300/90 hover:border-slate-400 shadow-2xs text-xs font-semibold rounded-lg cursor-pointer transition">
+                      📥 ${escapeHtml(t.carryForwardBtn)}
+                    </button>`
+                  : `<span class="no-print text-[11px] font-semibold text-slate-500 bg-white/80 border border-slate-200 px-2.5 py-1 rounded-lg">👁️ ${state.lang === 'vi' ? 'Đang xem' : 'Read-only'}</span>`
+              }
             </div>
             <div class="overflow-x-auto print:overflow-visible">
-              <table class="w-full text-left border-collapse text-sm">
+              <table class="w-full text-left border-collapse text-sm print:table-fixed print:text-[11px]">
                 <thead class="print-section-thead">
-                  <tr class="bg-slate-100 text-slate-600 text-xs uppercase border-b border-slate-200">
-                    <th class="py-3 print:py-2 px-1.5 w-[4%] min-w-[36px] text-center">${escapeHtml(t.colStt)}</th>
-                    <th class="py-3 print:py-2 px-2.5 w-[15%] min-w-[125px] print:min-w-0">${escapeHtml(t.projectName)}</th>
-                    <th class="py-3 print:py-2 px-2 w-[7%] whitespace-nowrap">${escapeHtml(t.category)}</th>
-                    <th class="py-3 print:py-2 px-2.5 w-[25%] min-w-[200px] print:min-w-0">${escapeHtml(t.taskDesc)}</th>
-                    <th class="py-3 print:py-2 px-2 w-[10%] whitespace-nowrap">${escapeHtml(t.reportWeekCol)}</th>
-                    <th class="py-3 print:py-2 px-2 w-[11%] whitespace-nowrap">${escapeHtml(t.deadline)}</th>
-                    <th class="py-3 print:py-2 px-2 w-[10%] min-w-[88px] text-center leading-tight">${state.lang === 'vi' ? '% HT (Tuần)' : '% Weekly'}</th>
-                    <th class="py-3 print:py-2 px-2 w-[10%] min-w-[88px] text-center leading-tight">${state.lang === 'vi' ? '% Lũy kế' : '% Cumulative'}</th>
-                    <th class="py-3 print:py-2 px-2 w-[8%] whitespace-nowrap">${escapeHtml(t.status)}</th>
-                    <th class="py-3 px-2 no-print text-right w-20 whitespace-nowrap">${escapeHtml(t.actions)}</th>
+                  <tr class="bg-slate-100 text-slate-600 text-xs print:text-[10.5px] uppercase border-b border-slate-200">
+                    <th class="py-3 print:py-2 px-2 print:px-1 w-[3.5%] min-w-[36px] print:min-w-0 text-center">${escapeHtml(t.colStt)}</th>
+                    <th class="py-3 print:py-2 px-2.5 print:px-2 w-[14%] min-w-[125px] print:min-w-0">${escapeHtml(t.projectName)}</th>
+                    <th class="py-3 print:py-2 px-2 print:px-1 w-[7.5%] text-center whitespace-nowrap">${escapeHtml(t.category)}</th>
+                    <th class="py-3 print:py-2 px-2.5 print:px-2 w-[25.5%] min-w-[200px] print:min-w-0">${escapeHtml(t.taskDesc)}</th>
+                    <th class="py-3 print:py-2 px-2 print:px-1 w-[12%] text-center leading-tight">${escapeHtml(t.reportWeekCol)}</th>
+                    <th class="py-3 print:py-2 px-2 print:px-1 w-[12%] text-center leading-tight">${escapeHtml(t.deadline)}</th>
+                    <th class="py-3 print:py-2 px-2 print:px-1 w-[8%] min-w-[78px] print:min-w-0 text-center leading-tight">${state.lang === 'vi' ? '% HT (Tuần)' : '% Weekly'}</th>
+                    <th class="py-3 print:py-2 px-2 print:px-1 w-[8%] min-w-[78px] print:min-w-0 text-center leading-tight">${state.lang === 'vi' ? '% Lũy kế' : '% Cumulative'}</th>
+                    <th class="py-3 print:py-2 px-2 print:px-1 w-[9.5%] text-center whitespace-nowrap">${escapeHtml(t.status)}</th>
+                    ${canEditInd ? `<th class="py-3 px-2 no-print text-right w-20 whitespace-nowrap">${escapeHtml(t.actions)}</th>` : ''}
                   </tr>
                 </thead>
                 <tbody class="divide-y divide-slate-200">${rowsHTML}</tbody>
@@ -4560,7 +4630,7 @@ NOTIFY pgrst, 'reload schema';`;
           </div>
 
           <!-- Master Table -->
-          <div data-scroll-section="sum-table" data-scroll-label="${escapeHtml(t.tabSummary)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:border-slate-300 print:rounded-none print:shadow-none">
+          <div data-scroll-section="sum-table" data-scroll-label="${escapeHtml(t.tabSummary)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:overflow-visible print:border-slate-300 print:rounded-none print:shadow-none">
             <div class="overflow-x-auto print:overflow-visible">
               <table class="w-full text-left border-collapse text-sm">
                 <thead class="print-section-thead">
@@ -5304,7 +5374,7 @@ NOTIFY pgrst, 'reload schema';`;
 
           <div id="bod-sections-container" class="space-y-6 print:space-y-3">
           <!-- SECTION 1: BIDDING PROJECTS -->
-          <section data-scroll-section="bod-sec-1" data-scroll-label="1. ${escapeHtml(t.bodKpiBidding)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:border-slate-300 print:rounded-none print:shadow-none">
+          <section data-scroll-section="bod-sec-1" data-scroll-label="1. ${escapeHtml(t.bodKpiBidding)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:overflow-visible print:border-slate-300 print:rounded-none print:shadow-none">
             <div class="no-print px-5 py-3.5 ${th.sectionHeader} flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3">
                 <span class="w-1 h-5 rounded-full shrink-0" style="background:${th.accentHex}"></span>
@@ -5346,7 +5416,7 @@ NOTIFY pgrst, 'reload schema';`;
           </section>
 
           <!-- SECTION 2: RECURRING BIDDING WORK -->
-          <section data-scroll-section="bod-sec-2" data-scroll-label="2. ${escapeHtml(t.bodKpiRecurring)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:border-slate-300 print:rounded-none print:shadow-none">
+          <section data-scroll-section="bod-sec-2" data-scroll-label="2. ${escapeHtml(t.bodKpiRecurring)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:overflow-visible print:border-slate-300 print:rounded-none print:shadow-none">
             <div class="no-print px-5 py-3.5 ${th.sectionHeader} flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3">
                 <span class="w-1 h-5 rounded-full bg-purple-600 shrink-0"></span>
@@ -5388,7 +5458,7 @@ NOTIFY pgrst, 'reload schema';`;
           </section>
 
           <!-- SECTION 3: ACTIVE CONSTRUCTION PROJECTS -->
-          <section data-scroll-section="bod-sec-3" data-scroll-label="3. ${escapeHtml(t.bodKpiConstruction)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:border-slate-300 print:rounded-none print:shadow-none">
+          <section data-scroll-section="bod-sec-3" data-scroll-label="3. ${escapeHtml(t.bodKpiConstruction)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:overflow-visible print:border-slate-300 print:rounded-none print:shadow-none">
             <div class="no-print px-5 py-3.5 ${th.sectionHeader} flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3">
                 <span class="w-1 h-5 rounded-full bg-emerald-600 shrink-0"></span>
@@ -5428,7 +5498,7 @@ NOTIFY pgrst, 'reload schema';`;
           </section>
 
           <!-- SECTION 4: ISSUES & PROPOSALS -->
-          <section data-scroll-section="bod-sec-4" data-scroll-label="4. ${escapeHtml(t.bodKpiIssues)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:border-slate-300 print:rounded-none print:shadow-none">
+          <section data-scroll-section="bod-sec-4" data-scroll-label="4. ${escapeHtml(t.bodKpiIssues)}" data-scroll-reveal="1" class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden print:overflow-visible print:border-slate-300 print:rounded-none print:shadow-none">
             <div class="no-print px-5 py-3.5 ${th.sectionHeader} flex flex-wrap items-center justify-between gap-3">
               <div class="flex items-center gap-3">
                 <span class="w-1 h-5 rounded-full bg-amber-500 shrink-0"></span>
@@ -6324,11 +6394,43 @@ NOTIFY pgrst, 'reload schema';`;
             </div>
           </div>
 
-          <!-- 6. ADMIN PIN SECURITY -->
-          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 max-w-xl">
-            <h3 class="text-base font-bold text-slate-900 mb-3">🔐 ${escapeHtml(t.setupSecurityTitle)}</h3>
-            <label class="block text-xs font-semibold text-slate-600 mb-1.5">${escapeHtml(t.adminPinLabel)}</label>
-            <input type="text" data-setup-field="adminPin" value="${escapeHtml(s.adminPin || '')}" placeholder="${escapeHtml(t.adminPinPlaceholder)}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+          <!-- 6. ADMIN & STAFF PIN SECURITY -->
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 max-w-2xl space-y-5">
+            <h3 class="text-base font-bold text-slate-900">🔐 ${escapeHtml(t.setupSecurityTitle)}</h3>
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1.5">${escapeHtml(t.adminPinLabel)}</label>
+              <input type="text" data-setup-field="adminPin" value="${escapeHtml(s.adminPin || '')}" placeholder="${escapeHtml(t.adminPinPlaceholder)}" class="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl" />
+            </div>
+            <div class="pt-4 border-t border-slate-100">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label class="text-xs font-semibold text-slate-700">
+                  👥 ${state.lang === 'vi' ? 'Mật khẩu báo cáo cá nhân — Tab 1 (cấp cho nhân viên)' : 'Individual report password — Tab 1 (for staff)'}
+                </label>
+                <span id="staff-pin-status-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                  String(s.staffPin || '').trim()
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                }">
+                  ${
+                    String(s.staffPin || '').trim()
+                      ? state.lang === 'vi' ? '● Đang bật khóa' : '● Enabled'
+                      : state.lang === 'vi' ? '○ Đang mở tự do' : '○ Open (no password)'
+                  }
+                </span>
+              </div>
+              <div class="flex flex-col sm:flex-row gap-2">
+                <input type="text" id="input-setup-staff-pin" data-setup-field="staffPin" value="${escapeHtml(s.staffPin || '')}" placeholder="${state.lang === 'vi' ? 'Để trống nếu không khóa (VD: cbc2026)' : 'Leave blank to disable (e.g., cbc2026)'}" class="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-xl font-mono" />
+                <button type="button" id="btn-gen-staff-pin" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl whitespace-nowrap cursor-pointer transition">🎲 ${state.lang === 'vi' ? 'Tạo ngẫu nhiên' : 'Generate'}</button>
+                <button type="button" id="btn-copy-staff-pin" class="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-semibold rounded-xl whitespace-nowrap cursor-pointer transition">📋 ${state.lang === 'vi' ? 'Sao chép' : 'Copy'}</button>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-2 leading-relaxed">
+                ${
+                  state.lang === 'vi'
+                    ? 'Khi thiết lập mật khẩu này, người ngoài mở mục <b>1. Báo cáo cá nhân</b> chỉ xem được bảng công việc; nhân viên nhập đúng mật khẩu mới thêm/sửa/xóa được. Khi đổi mật khẩu mới, các phiên đã mở trước đó sẽ tự động khóa lại. (Lưu ý: đây là khóa giao diện phía trình duyệt; để bảo mật cứng ở mức cơ sở dữ liệu, Admin vẫn nên duy trì Supabase Auth + RLS.)'
+                    : 'When set, visitors opening <b>1. Individual Report</b> can only view tasks; staff must enter this password to add, edit, or delete entries. Changing the password automatically locks previous sessions. (Note: this is a client-side UI gate; keep Supabase Auth + RLS enabled for strict database-level security.)'
+                }
+              </p>
+            </div>
           </div>
         </div>
       `;
@@ -7036,9 +7138,56 @@ NOTIFY pgrst, 'reload schema';`;
         return;
       }
 
+      // Tab 1: Staff password visibility toggle / lock / generate / copy
+      if (target.closest('#btn-toggle-staff-pin-vis')) {
+        const inp = document.getElementById('input-staff-pin');
+        if (inp) inp.type = inp.type === 'password' ? 'text' : 'password';
+        return;
+      }
+      if (target.closest('#btn-lock-staff')) {
+        state.staffUnlocked = false;
+        try { sessionStorage.removeItem('kttc_staff_pin_token'); } catch (e) {}
+        state.editingTaskId = null;
+        renderAll();
+        showToast(state.lang === 'vi' ? 'Đã khóa lại mục khai báo báo cáo cá nhân.' : 'Individual report form locked.', 'info');
+        return;
+      }
+      if (target.closest('#btn-gen-staff-pin') && state.userRole === 'admin') {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+        let gen = 'CBC-';
+        for (let i = 0; i < 6; i++) gen += chars.charAt(Math.floor(Math.random() * chars.length));
+        state.appSettings.staffPin = gen;
+        state.staffUnlocked = false;
+        try { sessionStorage.removeItem('kttc_staff_pin_token'); } catch (e) {}
+        saveState();
+        renderAll();
+        showToast(state.lang === 'vi' ? `Đã tạo mật khẩu nhân viên: ${gen}` : `Generated staff password: ${gen}`);
+        return;
+      }
+      if (target.closest('#btn-copy-staff-pin') && state.userRole === 'admin') {
+        const pin = getConfiguredStaffPin();
+        if (!pin) {
+          showToast(state.lang === 'vi' ? 'Chưa có mật khẩu để sao chép.' : 'No password to copy.', 'info');
+          return;
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(pin).then(
+            () => showToast(state.lang === 'vi' ? 'Đã sao chép mật khẩu nhân viên.' : 'Staff password copied.'),
+            () => showToast(pin, 'info')
+          );
+        } else {
+          showToast(pin, 'info');
+        }
+        return;
+      }
+
       // Tab 1: Edit Task
       const editIndBtn = target.closest('[data-edit-ind-task]');
       if (editIndBtn) {
+        if (!canEditIndividualReport()) {
+          showToast(state.lang === 'vi' ? 'Vui lòng nhập mật khẩu nhân viên để chỉnh sửa báo cáo.' : 'Please enter the staff password to edit tasks.', 'error');
+          return;
+        }
         const id = editIndBtn.getAttribute('data-edit-ind-task');
         const found = state.tasks.find((x) => x.id === id);
         if (found) {
@@ -7072,6 +7221,14 @@ NOTIFY pgrst, 'reload schema';`;
       // Delete Task (Tab 1 or Tab 2)
       const delTaskBtn = target.closest('[data-del-task]');
       if (delTaskBtn) {
+        if (state.activeTab === 'individual' && !canEditIndividualReport()) {
+          showToast(state.lang === 'vi' ? 'Vui lòng nhập mật khẩu nhân viên để xóa công việc.' : 'Please enter the staff password to delete tasks.', 'error');
+          return;
+        }
+        if (state.activeTab === 'summary' && state.userRole !== 'admin' && !canEditIndividualReport()) {
+          showToast(state.lang === 'vi' ? 'Vui lòng nhập mật khẩu nhân viên hoặc đăng nhập Admin để xóa.' : 'Please enter the staff password or sign in as Admin to delete.', 'error');
+          return;
+        }
         const id = delTaskBtn.getAttribute('data-del-task');
         state.tasks = state.tasks.filter((x) => x.id !== id);
         state.selectedSyncIds = state.selectedSyncIds.filter((x) => x !== id);
@@ -7086,6 +7243,10 @@ NOTIFY pgrst, 'reload schema';`;
 
       // Carry Forward Unfinished Tasks from Previous Week (Tab 1 Individual)
       if (target.closest('#btn-carry-forward-ind')) {
+        if (!canEditIndividualReport()) {
+          showToast(state.lang === 'vi' ? 'Vui lòng nhập mật khẩu nhân viên để kế thừa công việc.' : 'Please enter the staff password to carry forward tasks.', 'error');
+          return;
+        }
         const curIdx = WEEKS.findIndex((w) => w.id === state.selectedWeek);
         if (curIdx <= 0) {
           showToast(getT().carryForwardEmpty, 'info');
@@ -8168,6 +8329,20 @@ NOTIFY pgrst, 'reload schema';`;
       const setupField = target.getAttribute('data-setup-field');
       if (setupField && state.userRole === 'admin') {
         state.appSettings[setupField] = target.value;
+        if (setupField === 'staffPin') {
+          state.staffUnlocked = false;
+          try { sessionStorage.removeItem('kttc_staff_pin_token'); } catch (e) {}
+          const badge = document.getElementById('staff-pin-status-badge');
+          if (badge) {
+            const hasPin = Boolean(String(target.value || '').trim());
+            badge.className = 'px-2 py-0.5 rounded-full text-[11px] font-bold border ' + (
+              hasPin ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'
+            );
+            badge.textContent = hasPin
+              ? (state.lang === 'vi' ? '● Đang bật khóa' : '● Enabled')
+              : (state.lang === 'vi' ? '○ Đang mở tự do' : '○ Open (no password)');
+          }
+        }
         saveState();
         const prev = document.getElementById('setup-live-preview-container');
         if (prev) prev.innerHTML = renderSetupLivePreviewHTML();
@@ -8531,8 +8706,28 @@ NOTIFY pgrst, 'reload schema';`;
         return;
       }
 
+      // Tab 1: Unlock Staff Report Password
+      if (form.id === 'form-unlock-staff') {
+        const pinInp = document.getElementById('input-staff-pin');
+        const entered = pinInp ? String(pinInp.value || '').trim() : '';
+        const expected = getConfiguredStaffPin();
+        if (expected && entered === expected) {
+          state.staffUnlocked = true;
+          try { sessionStorage.setItem('kttc_staff_pin_token', expected); } catch (e) {}
+          renderAll();
+          showToast(state.lang === 'vi' ? '🔓 Đã mở khóa! Bạn có thể bắt đầu làm báo cáo.' : '🔓 Unlocked! You can now edit your report.');
+        } else {
+          showToast(state.lang === 'vi' ? 'Mật khẩu nhân viên không đúng. Vui lòng liên hệ Admin.' : 'Incorrect staff password. Please contact Admin.', 'error');
+        }
+        return;
+      }
+
       // Tab 1: Add New Member
       if (form.id === 'form-add-member') {
+        if (!canEditIndividualReport()) {
+          showToast(state.lang === 'vi' ? 'Vui lòng nhập mật khẩu nhân viên để thêm nhân sự.' : 'Please enter the staff password to add members.', 'error');
+          return;
+        }
         if (isLockedMemberRole()) {
           showToast('Tài khoản Kỹ sư không được thêm nhân sự mới.', 'error');
           return;
@@ -8552,6 +8747,10 @@ NOTIFY pgrst, 'reload schema';`;
 
       // Tab 1: Save / Update Individual Task
       if (form.id === 'form-individual-task') {
+        if (!canEditIndividualReport()) {
+          showToast(state.lang === 'vi' ? 'Vui lòng nhập mật khẩu nhân viên để lưu báo cáo.' : 'Please enter the staff password to save tasks.', 'error');
+          return;
+        }
         const readField = (name, fallback) => {
           const el = form.querySelector(`[data-ind-field="${name}"]`);
           return el ? el.value : fallback;
