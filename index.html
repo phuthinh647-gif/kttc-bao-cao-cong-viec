@@ -4637,13 +4637,13 @@ NOTIFY pgrst, 'reload schema';`;
           </div>
 
           <!-- Analytics Charts -->
-          <div data-scroll-section="sum-charts" data-scroll-label="${state.lang === 'vi' ? 'Biểu đồ' : 'Charts'}" data-scroll-reveal="1" data-gsap-charts="1" class="no-print grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div class="lg:col-span-7 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-              <h3 class="text-sm font-bold text-slate-800 mb-2">${escapeHtml(t.chartMemberTitle)}</h3>
+          <div data-scroll-section="sum-charts" data-scroll-label="${state.lang === 'vi' ? 'Biểu đồ' : 'Charts'}" data-scroll-reveal="1" data-gsap-charts="1" class="print-avoid-break grid grid-cols-1 lg:grid-cols-12 print:grid-cols-12 gap-5 print:gap-3 print:opacity-100 print:transform-none">
+            <div class="lg:col-span-7 print:col-span-7 bg-white rounded-2xl p-5 print:p-3 border border-slate-200 shadow-sm print:shadow-none">
+              <h3 class="text-sm print:text-xs font-bold text-slate-800 mb-2 print:mb-1.5">${escapeHtml(t.chartMemberTitle)}</h3>
               ${renderMemberBarChartSVG(weekTasks)}
             </div>
-            <div class="lg:col-span-5 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
-              <h3 class="text-sm font-bold text-slate-800 mb-2">${escapeHtml(t.chartStatusTitle)}</h3>
+            <div class="lg:col-span-5 print:col-span-5 bg-white rounded-2xl p-5 print:p-3 border border-slate-200 shadow-sm print:shadow-none">
+              <h3 class="text-sm print:text-xs font-bold text-slate-800 mb-2 print:mb-1.5">${escapeHtml(t.chartStatusTitle)}</h3>
               ${renderStatusDonutChartSVG(weekTasks)}
             </div>
           </div>
