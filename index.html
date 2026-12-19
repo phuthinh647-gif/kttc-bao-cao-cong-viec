@@ -2407,11 +2407,25 @@ NOTIFY pgrst, 'reload schema';`;
 
           if (Array.isArray(profRes.data) && profRes.data.length > 0) {
             state.profiles = profRes.data;
-            const memberNames = profRes.data
+            const profileNames = profRes.data
               .filter((p) => p.role !== 'bod' && p.full_name)
-              .map((p) => p.full_name);
-            if (memberNames.length > 0) {
-              state.members = memberNames;
+              .map((p) => String(p.full_name).trim())
+              .filter(Boolean);
+            const existingLocal = Array.isArray(state.members)
+              ? state.members.map((m) => String(m || '').trim()).filter(Boolean)
+              : [];
+            const removedSet = new Set(
+              Array.isArray(state.appSettings && state.appSettings.removedMembers)
+                ? state.appSettings.removedMembers
+                : []
+            );
+            // Keep manually added members in Tab 1/Tab 6 merged with Supabase profiles
+            // so pullAllTables() never wipes out staff who don't have a Supabase Auth login yet
+            const mergedMembers = Array.from(new Set([...existingLocal, ...profileNames])).filter(
+              (m) => !removedSet.has(m)
+            );
+            if (mergedMembers.length > 0) {
+              state.members = mergedMembers;
               if (!state.members.includes(state.selectedMember)) {
                 state.selectedMember =
                   state.authProfile && state.members.includes(state.authProfile.full_name)
@@ -6183,6 +6197,11 @@ NOTIFY pgrst, 'reload schema';`;
                 </button>
               </form>
               <div class="flex flex-wrap gap-2">${memberChips}</div>
+              <p class="text-[11px] text-slate-400 mt-3 leading-relaxed">${
+                state.lang === 'vi'
+                  ? '💡 Lưu trực tiếp trên trình duyệt và giữ nguyên khi đồng bộ Supabase (kể cả với nhân viên chưa tạo tài khoản Auth riêng).'
+                  : '💡 Saved locally and preserved across Supabase syncs (even for staff without a separate Auth account).'
+              }</p>
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6">
@@ -8105,6 +8124,8 @@ NOTIFY pgrst, 'reload schema';`;
         }
         const name = delSetupMemBtn.getAttribute('data-setup-del-member');
         state.members = state.members.filter((m) => m !== name);
+        if (!Array.isArray(state.appSettings.removedMembers)) state.appSettings.removedMembers = [];
+        if (!state.appSettings.removedMembers.includes(name)) state.appSettings.removedMembers.push(name);
         if (state.selectedMember === name) {
           state.selectedMember = state.members[0] || '';
         }
@@ -8738,6 +8759,9 @@ NOTIFY pgrst, 'reload schema';`;
         if (!state.members.includes(name)) {
           state.members.push(name);
         }
+        if (Array.isArray(state.appSettings.removedMembers)) {
+          state.appSettings.removedMembers = state.appSettings.removedMembers.filter((m) => m !== name);
+        }
         state.selectedMember = name;
         saveState();
         renderAll();
@@ -8993,6 +9017,9 @@ NOTIFY pgrst, 'reload schema';`;
         if (!name) return;
         if (!state.members.includes(name)) {
           state.members.push(name);
+        }
+        if (Array.isArray(state.appSettings.removedMembers)) {
+          state.appSettings.removedMembers = state.appSettings.removedMembers.filter((m) => m !== name);
         }
         if (!state.selectedMember) {
           state.selectedMember = name;
