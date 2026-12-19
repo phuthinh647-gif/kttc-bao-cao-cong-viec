@@ -4243,18 +4243,18 @@ NOTIFY pgrst, 'reload schema';`;
               </div>
 
               <div class="md:col-span-2">
-                <label class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
-                  <span class="truncate">${state.lang === 'vi' ? '% HT (Tuần)' : '% Weekly'}</span>
-                  <span id="ind-weekly-progress-label" class="font-bold text-sky-600 tabular-nums">${f.weeklyProgress !== undefined && f.weeklyProgress !== null ? f.weeklyProgress : f.progress}%</span>
-                </label>
-                <input type="range" min="0" max="100" step="5" data-ind-field="weeklyProgress" value="${f.weeklyProgress !== undefined && f.weeklyProgress !== null ? f.weeklyProgress : f.progress}" class="w-full mt-1.5 accent-sky-600" />
+                <label class="block text-xs font-semibold text-slate-700 mb-1 truncate">${state.lang === 'vi' ? '% HT (Tuần)' : '% Weekly'}</label>
+                <div class="relative flex items-center">
+                  <input type="number" min="0" max="100" step="any" inputmode="decimal" data-ind-field="weeklyProgress" value="${f.weeklyProgress !== undefined && f.weeklyProgress !== null ? f.weeklyProgress : f.progress}" placeholder="0 - 100" class="w-full pl-3 pr-7 py-2 text-sm font-semibold text-sky-700 tabular-nums border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-sky-500" />
+                  <span class="pointer-events-none absolute right-2.5 text-xs font-bold text-slate-400">%</span>
+                </div>
               </div>
               <div class="md:col-span-2">
-                <label class="flex justify-between text-xs font-semibold text-slate-700 mb-1">
-                  <span class="truncate">${state.lang === 'vi' ? '% Lũy kế' : '% Cumulative'}</span>
-                  <span id="ind-progress-label" class="font-bold ${th.primaryText} tabular-nums">${f.progress}%</span>
-                </label>
-                <input type="range" min="0" max="100" step="5" data-ind-field="progress" value="${f.progress}" style="accent-color:${th.accentHex}" class="w-full mt-1.5" />
+                <label class="block text-xs font-semibold text-slate-700 mb-1 truncate">${state.lang === 'vi' ? '% Lũy kế' : '% Cumulative'}</label>
+                <div class="relative flex items-center">
+                  <input type="number" min="0" max="100" step="any" inputmode="decimal" data-ind-field="progress" value="${f.progress}" placeholder="0 - 100" class="w-full pl-3 pr-7 py-2 text-sm font-semibold ${th.primaryText} tabular-nums border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                  <span class="pointer-events-none absolute right-2.5 text-xs font-bold text-slate-400">%</span>
+                </div>
               </div>
               <div class="md:col-span-3">
                 <label class="block text-xs font-semibold text-slate-700 mb-1">${escapeHtml(t.status)}</label>
@@ -8035,13 +8035,11 @@ NOTIFY pgrst, 'reload schema';`;
       // Tab 1: Individual Form inputs
       const indField = target.getAttribute('data-ind-field');
       if (indField) {
-        state.indForm[indField] = (indField === 'progress' || indField === 'weeklyProgress') ? Number(target.value) : target.value;
-        if (indField === 'progress') {
-          const lbl = document.getElementById('ind-progress-label');
-          if (lbl) lbl.textContent = `${target.value}%`;
-        } else if (indField === 'weeklyProgress') {
-          const lbl = document.getElementById('ind-weekly-progress-label');
-          if (lbl) lbl.textContent = `${target.value}%`;
+        if (indField === 'progress' || indField === 'weeklyProgress') {
+          const raw = target.value;
+          state.indForm[indField] = raw === '' ? '' : Math.max(0, Math.min(100, Number(raw)));
+        } else {
+          state.indForm[indField] = target.value;
         }
         return;
       }
@@ -8208,14 +8206,12 @@ NOTIFY pgrst, 'reload schema';`;
       // Tab 1: Individual Form Select & Range Inputs
       const indSelectField = target.getAttribute('data-ind-field');
       if (indSelectField) {
-        state.indForm[indSelectField] =
-          (indSelectField === 'progress' || indSelectField === 'weeklyProgress') ? Number(target.value) : target.value;
-        if (indSelectField === 'progress') {
-          const lbl = document.getElementById('ind-progress-label');
-          if (lbl) lbl.textContent = `${target.value}%`;
-        } else if (indSelectField === 'weeklyProgress') {
-          const lbl = document.getElementById('ind-weekly-progress-label');
-          if (lbl) lbl.textContent = `${target.value}%`;
+        if (indSelectField === 'progress' || indSelectField === 'weeklyProgress') {
+          const val = target.value === '' ? 0 : Math.max(0, Math.min(100, Number(target.value) || 0));
+          state.indForm[indSelectField] = val;
+          target.value = String(val);
+        } else {
+          state.indForm[indSelectField] = target.value;
         }
         return;
       }
