@@ -2146,6 +2146,78 @@ NOTIFY pgrst, 'reload schema';`;
       let clientKeySig = '';
       let realtimeChannel = null;
       let realtimeTimer = null;
+      let adminSyncInFlight = false;
+
+      function isStatementTimeoutError(err) {
+        if (!err) return false;
+        return err.code === '57014' || /statement timeout/i.test(String(err.message || ''));
+      }
+
+      function mapTemplateToRow(t) {
+        return {
+          id: t.id,
+          code: t.code || '',
+          name: t.name || '',
+          category: t.category || 'tech',
+          description: t.description || '',
+          is_folder: Boolean(t.isFolder),
+          folder_name: t.folderName || '',
+          folder_files: Array.isArray(t.folderFiles) ? t.folderFiles : [],
+          file_name: t.fileName || '',
+          file_type: t.fileType || '',
+          file_size: Number(t.fileSize) || 0,
+          file_data: t.fileData || '',
+          external_url: t.externalUrl || '',
+          updated_at: t.updatedAt || ''
+        };
+      }
+
+      function mapAnnouncementToRow(a) {
+        return {
+          id: a.id,
+          title: a.title || '',
+          category: a.category || 'policy',
+          pinned: Boolean(a.pinned),
+          content: a.content || '',
+          author: a.author || '',
+          attachment_name: a.attachmentName || '',
+          attachment_type: a.attachmentType || '',
+          attachment_data: a.attachmentData || '',
+          created_at: a.createdAt || ''
+        };
+      }
+
+      async function upsertSingleRowWithRetry(sb, table, row, fallbackRow = null) {
+        let res = await sb.from(table).upsert(row, { onConflict: 'id' });
+        if (res.error && isStatementTimeoutError(res.error)) {
+          await new Promise((r) => setTimeout(r, 500));
+          res = await sb.from(table).upsert(row, { onConflict: 'id' });
+        }
+        if (res.error && isStatementTimeoutError(res.error) && fallbackRow) {
+          const fbRes = await sb.from(table).upsert(fallbackRow, { onConflict: 'id' });
+          if (!fbRes.error) {
+            return { ok: true, stripped: true, error: null };
+          }
+          return { ok: false, stripped: false, error: fbRes.error };
+        }
+        return { ok: !res.error, stripped: false, error: res.error || null };
+      }
+
+      async function selectTableRowsWithFallback(sb, table, initialRes) {
+        if (!initialRes || !initialRes.error || !isStatementTimeoutError(initialRes.error)) {
+          return initialRes;
+        }
+        const idRes = await sb.from(table).select('id');
+        if (idRes.error || !Array.isArray(idRes.data)) return initialRes;
+        const rows = [];
+        for (const item of idRes.data) {
+          const singleRes = await sb.from(table).select('*').eq('id', item.id).maybeSingle();
+          if (!singleRes.error && singleRes.data) {
+            rows.push(singleRes.data);
+          }
+        }
+        return { data: rows, error: null };
+      }
 
       function getClient() {
         if (typeof window.supabase === 'undefined' || !window.supabase.createClient) return null;
@@ -2568,8 +2640,9 @@ NOTIFY pgrst, 'reload schema';`;
             state.bodReports = rebuilt;
           }
 
-          if (!tplRes.error && Array.isArray(tplRes.data) && (hasV2Data || tplRes.data.length > 0)) {
-            state.templates = tplRes.data.map((r) => ({
+          const resolvedTplRes = await selectTableRowsWithFallback(sb, 'form_templates', tplRes);
+          if (!resolvedTplRes.error && Array.isArray(resolvedTplRes.data) && (hasV2Data || resolvedTplRes.data.length > 0)) {
+            state.templates = resolvedTplRes.data.map((r) => ({
               id: r.id,
               code: r.code,
               name: r.name,
@@ -2587,8 +2660,9 @@ NOTIFY pgrst, 'reload schema';`;
             }));
           }
 
-          if (!annRes.error && Array.isArray(annRes.data) && (hasV2Data || annRes.data.length > 0)) {
-            state.announcements = annRes.data.map((r) => ({
+          const resolvedAnnRes = await selectTableRowsWithFallback(sb, 'announcements', annRes);
+          if (!resolvedAnnRes.error && Array.isArray(resolvedAnnRes.data) && (hasV2Data || resolvedAnnRes.data.length > 0)) {
+            state.announcements = resolvedAnnRes.data.map((r) => ({
               id: r.id,
               title: r.title,
               category: r.category,
@@ -2720,6 +2794,7 @@ NOTIFY pgrst, 'reload schema';`;
           showToast('Chỉ tài khoản có vai trò Admin trong bảng profiles mới được chạy Migration.', 'error');
           return false;
         }
+        clearTimeout(cloudSyncTimer);
         state.migrationBusy = true;
         state.migrationLogs = [];
         addMigrationLog(`Bắt đầu di chuyển từ [${sourceLabel}] sang Schema v2...`, 'info');
@@ -2890,49 +2965,48 @@ NOTIFY pgrst, 'reload schema';`;
           }
           addMigrationLog(`✓ Đã di chuyển ${weekKeys.length} tuần BOD (${itemCount} hạng mục, ${issueCount} vướng mắc)`, 'ok');
 
-          // 6. form_templates
+          // 6. form_templates (upsert từng bản ghi để tránh statement timeout khi file đính kèm lớn)
           const tpls = Array.isArray(payload.templates) ? payload.templates : [];
-          if (tpls.length > 0) {
-            const tplRows = tpls.map((t) => ({
-              id: t.id,
-              code: t.code || '',
-              name: t.name || '',
-              category: t.category || 'tech',
-              description: t.description || '',
-              is_folder: Boolean(t.isFolder),
-              folder_name: t.folderName || '',
-              folder_files: Array.isArray(t.folderFiles) ? t.folderFiles : [],
-              file_name: t.fileName || '',
-              file_type: t.fileType || '',
-              file_size: Number(t.fileSize) || 0,
-              file_data: t.fileData || '',
-              external_url: t.externalUrl || '',
-              updated_at: t.updatedAt || ''
-            }));
-            const { error: tpErr } = await sb.from('form_templates').upsert(tplRows, { onConflict: 'id' });
-            if (tpErr) throw new Error(`form_templates: ${tpErr.message}`);
+          let tplOkCount = 0;
+          for (let i = 0; i < tpls.length; i++) {
+            const t = tpls[i];
+            const row = mapTemplateToRow(t);
+            const hasBinaryPayload = Boolean(row.file_data) || (Array.isArray(row.folder_files) && row.folder_files.length > 0);
+            const fallbackRow = hasBinaryPayload ? { ...row, file_data: '', folder_files: [] } : null;
+            const res = await upsertSingleRowWithRetry(sb, 'form_templates', row, fallbackRow);
+            if (!res.ok) {
+              throw new Error(`form_templates (${t.name || t.id}): ${res.error ? res.error.message : 'Unknown error'}`);
+            }
+            tplOkCount++;
+            if (res.stripped) {
+              addMigrationLog(
+                `⚠ Biểu mẫu "${t.name || t.code || t.id}" có tệp quá lớn (vượt timeout 8s của Supabase) → đã lưu thông tin biểu mẫu không kèm dữ liệu tệp. Nên dùng link Google Drive/OneDrive.`,
+                'warn'
+              );
+            }
           }
-          addMigrationLog(`✓ Đã di chuyển ${tpls.length} biểu mẫu vào form_templates`, 'ok');
+          addMigrationLog(`✓ Đã di chuyển ${tplOkCount}/${tpls.length} biểu mẫu vào form_templates`, 'ok');
 
-          // 7. announcements
+          // 7. announcements (upsert từng bản ghi để tránh statement timeout khi có tệp đính kèm lớn)
           const anns = Array.isArray(payload.announcements) ? payload.announcements : [];
-          if (anns.length > 0) {
-            const annRows = anns.map((a) => ({
-              id: a.id,
-              title: a.title || '',
-              category: a.category || 'policy',
-              pinned: Boolean(a.pinned),
-              content: a.content || '',
-              author: a.author || '',
-              attachment_name: a.attachmentName || '',
-              attachment_type: a.attachmentType || '',
-              attachment_data: a.attachmentData || '',
-              created_at: a.createdAt || ''
-            }));
-            const { error: anErr } = await sb.from('announcements').upsert(annRows, { onConflict: 'id' });
-            if (anErr) throw new Error(`announcements: ${anErr.message}`);
+          let annOkCount = 0;
+          for (let i = 0; i < anns.length; i++) {
+            const a = anns[i];
+            const row = mapAnnouncementToRow(a);
+            const fallbackRow = row.attachment_data ? { ...row, attachment_data: '' } : null;
+            const res = await upsertSingleRowWithRetry(sb, 'announcements', row, fallbackRow);
+            if (!res.ok) {
+              throw new Error(`announcements (${a.title || a.id}): ${res.error ? res.error.message : 'Unknown error'}`);
+            }
+            annOkCount++;
+            if (res.stripped) {
+              addMigrationLog(
+                `⚠ Thông báo "${a.title || a.id}" có tệp đính kèm quá lớn (vượt timeout 8s) → đã lưu nội dung không kèm tệp đính kèm.`,
+                'warn'
+              );
+            }
           }
-          addMigrationLog(`✓ Đã di chuyển ${anns.length} thông báo vào announcements`, 'ok');
+          addMigrationLog(`✓ Đã di chuyển ${annOkCount}/${anns.length} thông báo vào announcements`, 'ok');
 
           state.cloudMode = 'v2_tables';
           subscribeRealtime();
@@ -2998,9 +3072,55 @@ NOTIFY pgrst, 'reload schema';`;
         }
       }
 
+      async function upsertTemplate(tplObj) {
+        const sb = getClient();
+        if (!sb || !state.authUser || state.cloudMode !== 'v2_tables' || state.userRole !== 'admin') return false;
+        try {
+          const row = mapTemplateToRow(tplObj);
+          const res = await upsertSingleRowWithRetry(sb, 'form_templates', row, null);
+          if (!res.ok) throw res.error || new Error('Không thể lưu biểu mẫu');
+          state.saveStatus = 'cloud';
+          state.lastSavedAt = getCurrentTimeHM();
+          updateSaveStatusBadgeUI();
+          return true;
+        } catch (err) {
+          console.error('Upsert template v2 failed:', err);
+          if (isStatementTimeoutError(err)) {
+            showToast('Tệp biểu mẫu quá lớn vượt quá giới hạn timeout của Supabase. Vui lòng giảm dung lượng hoặc dùng link ngoài.', 'error');
+          } else {
+            showToast(`Lỗi lưu biểu mẫu lên Cloud v2: ${err.message || err}`, 'error');
+          }
+          return false;
+        }
+      }
+
+      async function upsertAnnouncement(annObj) {
+        const sb = getClient();
+        if (!sb || !state.authUser || state.cloudMode !== 'v2_tables' || state.userRole !== 'admin') return false;
+        try {
+          const row = mapAnnouncementToRow(annObj);
+          const res = await upsertSingleRowWithRetry(sb, 'announcements', row, null);
+          if (!res.ok) throw res.error || new Error('Không thể lưu thông báo');
+          state.saveStatus = 'cloud';
+          state.lastSavedAt = getCurrentTimeHM();
+          updateSaveStatusBadgeUI();
+          return true;
+        } catch (err) {
+          console.error('Upsert announcement v2 failed:', err);
+          if (isStatementTimeoutError(err)) {
+            showToast('Tệp đính kèm thông báo quá lớn vượt quá giới hạn timeout của Supabase.', 'error');
+          } else {
+            showToast(`Lỗi lưu thông báo lên Cloud v2: ${err.message || err}`, 'error');
+          }
+          return false;
+        }
+      }
+
       async function syncAdminTablesSilent(payload) {
         const sb = getClient();
         if (!sb || !state.authUser || state.cloudMode !== 'v2_tables' || state.userRole !== 'admin') return false;
+        if (state.migrationBusy || adminSyncInFlight) return false;
+        adminSyncInFlight = true;
         try {
           const s = payload.appSettings || state.appSettings;
           await sb.from('app_settings').upsert({
@@ -3086,34 +3206,6 @@ NOTIFY pgrst, 'reload schema';`;
             }
           }
 
-          const tpls = Array.isArray(payload.templates) ? payload.templates : [];
-          if (tpls.length > 0) {
-            await sb.from('form_templates').upsert(
-              tpls.map((t) => ({
-                id: t.id, code: t.code || '', name: t.name || '', category: t.category || 'tech',
-                description: t.description || '', is_folder: Boolean(t.isFolder),
-                folder_name: t.folderName || '', folder_files: Array.isArray(t.folderFiles) ? t.folderFiles : [],
-                file_name: t.fileName || '', file_type: t.fileType || '',
-                file_size: Number(t.fileSize) || 0, file_data: t.fileData || '',
-                external_url: t.externalUrl || '', updated_at: t.updatedAt || ''
-              })),
-              { onConflict: 'id' }
-            );
-          }
-
-          const anns = Array.isArray(payload.announcements) ? payload.announcements : [];
-          if (anns.length > 0) {
-            await sb.from('announcements').upsert(
-              anns.map((a) => ({
-                id: a.id, title: a.title || '', category: a.category || 'policy',
-                pinned: Boolean(a.pinned), content: a.content || '', author: a.author || '',
-                attachment_name: a.attachmentName || '', attachment_type: a.attachmentType || '',
-                attachment_data: a.attachmentData || '', created_at: a.createdAt || ''
-              })),
-              { onConflict: 'id' }
-            );
-          }
-
           state.saveStatus = 'cloud';
           state.lastSavedAt = getCurrentTimeHM();
           updateSaveStatusBadgeUI();
@@ -3121,6 +3213,8 @@ NOTIFY pgrst, 'reload schema';`;
         } catch (err) {
           console.error('Silent Admin sync v2 failed:', err);
           return false;
+        } finally {
+          adminSyncInFlight = false;
         }
       }
 
@@ -3139,6 +3233,8 @@ NOTIFY pgrst, 'reload schema';`;
         pullAllTables,
         upsertTask,
         deleteTask,
+        upsertTemplate,
+        upsertAnnouncement,
         deleteBodItem: (id) => deleteRowById('bod_items', id),
         deleteBodIssue: (id) => deleteRowById('bod_issues', id),
         deleteTemplate: (id) => deleteRowById('form_templates', id),
@@ -3160,6 +3256,8 @@ NOTIFY pgrst, 'reload schema';`;
           const cls =
             l.type === 'ok'
               ? 'text-emerald-300'
+              : l.type === 'warn'
+              ? 'text-amber-300'
               : l.type === 'error'
               ? 'text-rose-300'
               : 'text-sky-200';
@@ -8035,9 +8133,15 @@ NOTIFY pgrst, 'reload schema';`;
       const pinAnnBtn = target.closest('[data-toggle-pin-ann]');
       if (pinAnnBtn && state.userRole === 'admin') {
         const id = pinAnnBtn.getAttribute('data-toggle-pin-ann');
-        state.announcements = state.announcements.map((x) =>
-          x.id === id ? { ...x, pinned: !x.pinned } : x
-        );
+        let updatedAnn = null;
+        state.announcements = state.announcements.map((x) => {
+          if (x.id === id) {
+            updatedAnn = { ...x, pinned: !x.pinned };
+            return updatedAnn;
+          }
+          return x;
+        });
+        if (updatedAnn) SupaV2.upsertAnnouncement(updatedAnn);
         saveState();
         renderAll();
         showToast(getT().toastSaved);
@@ -9009,18 +9113,22 @@ NOTIFY pgrst, 'reload schema';`;
         const tf = state.tplForm;
         if (!tf.name.trim()) return;
         const todayStr = formatSingleDate(new Date());
+        let savedTpl = null;
         if (tf.id) {
+          savedTpl = { ...tf, updatedAt: todayStr };
           state.templates = state.templates.map((item) =>
-            item.id === tf.id ? { ...tf, updatedAt: todayStr } : item
+            item.id === tf.id ? savedTpl : item
           );
         } else {
-          state.templates.unshift({
+          savedTpl = {
             ...tf,
             id: `tpl_${Date.now()}`,
             updatedAt: todayStr
-          });
+          };
+          state.templates.unshift(savedTpl);
         }
         state.tplForm = null;
+        if (savedTpl) SupaV2.upsertTemplate(savedTpl);
         saveState();
         renderAll();
         showToast(getT().toastSaved);
@@ -9033,19 +9141,26 @@ NOTIFY pgrst, 'reload schema';`;
         if (!af.title.trim() || !af.content.trim()) return;
         const now = new Date();
         const nowStr = `${pad2(now.getDate())}/${pad2(now.getMonth() + 1)}/${now.getFullYear()} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+        let savedAnn = null;
         if (af.id) {
-          state.announcements = state.announcements.map((item) =>
-            item.id === af.id ? { ...item, ...af } : item
-          );
+          state.announcements = state.announcements.map((item) => {
+            if (item.id === af.id) {
+              savedAnn = { ...item, ...af };
+              return savedAnn;
+            }
+            return item;
+          });
         } else {
-          state.announcements.unshift({
+          savedAnn = {
             ...af,
             id: `ann_${Date.now()}`,
             author: state.appSettings.leadEngineers[0] || 'Admin',
             createdAt: nowStr
-          });
+          };
+          state.announcements.unshift(savedAnn);
         }
         state.annForm = null;
+        if (savedAnn) SupaV2.upsertAnnouncement(savedAnn);
         saveState();
         renderAll();
         showToast(getT().toastSaved);
